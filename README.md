@@ -67,3 +67,7 @@ gradle wrapper --gradle-version 8.7
 ```
 
 Hoặc mở dự án bằng Android Studio và để IDE đồng bộ/tạo wrapper. File APK cài sẵn có thể được đính kèm ở mục **Releases** của repo.
+
+## Build tự động bằng GitHub Actions
+
+Mỗi lần đẩy code lên nhánh `main`, GitHub Actions (`.github/workflows/build-apk.yml`) sẽ tự build APK debug, lưu thành artifact của lần chạy và đính kèm vào mục **Releases** với tag `latest`. Bạn cũng có thể chạy thủ công trong tab **Actions → Build APK → Run workflow**.
