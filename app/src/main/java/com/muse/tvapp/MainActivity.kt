@@ -2,6 +2,8 @@ package com.muse.tvapp
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -34,7 +36,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-data class Channel(val name: String, val url: String, val category: String, val custom: Boolean = false)
+data class Channel(val name: String, val url: String, val category: String, val custom: Boolean = false, val web: Boolean = false)
 
 class MainActivity : AppCompatActivity() {
 
@@ -48,10 +50,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var searchInput: EditText
     private lateinit var categoryRow: LinearLayout
 
+    // Kênh Việt Nam: nhà đài chưa công bố link HLS trực tiếp công khai không cần đăng nhập,
+    // nên các mục này mở trang xem trực tuyến chính thức của nhà đài bằng trình duyệt.
+    // Kênh quốc tế bên dưới là stream HLS chính thức/công khai, phát ngay trong app.
     private val builtInChannels = listOf(
+        Channel("VTV1", "https://vtv.vn/truyen-hinh-truc-tuyen/vtv1.htm", "Việt Nam — trang chính thức", web = true),
+        Channel("VTV2", "https://vtv.vn/truyen-hinh-truc-tuyen/vtv2.htm", "Việt Nam — trang chính thức", web = true),
+        Channel("VTV3", "https://vtv.vn/truyen-hinh-truc-tuyen/vtv3.htm", "Việt Nam — trang chính thức", web = true),
+        Channel("VTV4", "https://vtv.vn/truyen-hinh-truc-tuyen/vtv4.htm", "Việt Nam — trang chính thức", web = true),
+        Channel("VTV5", "https://vtv.vn/truyen-hinh-truc-tuyen/vtv5.htm", "Việt Nam — trang chính thức", web = true),
+        Channel("VTV7", "https://vtv.vn/truyen-hinh-truc-tuyen/vtv7.htm", "Việt Nam — trang chính thức", web = true),
+        Channel("VTV8", "https://vtv.vn/truyen-hinh-truc-tuyen/vtv8.htm", "Việt Nam — trang chính thức", web = true),
+        Channel("VTV9", "https://vtv.vn/truyen-hinh-truc-tuyen/vtv9.htm", "Việt Nam — trang chính thức", web = true),
+        Channel("VTVgo — truyền hình số quốc gia", "https://vtvgo.vn", "Việt Nam — trang chính thức", web = true),
+        Channel("HTV — Đài TP.HCM", "https://htv.vn", "Việt Nam — trang chính thức", web = true),
+        Channel("THVL — Đài Vĩnh Long", "https://thvl.vn", "Việt Nam — trang chính thức", web = true),
+        Channel("QPVN — Truyền hình Quốc phòng", "https://qpvn.vn", "Việt Nam — trang chính thức", web = true),
+        Channel("VNews — Truyền hình Thông tấn", "https://vnews.gov.vn", "Việt Nam — trang chính thức", web = true),
+        Channel("Đài Hà Nội", "https://hanoionline.vn", "Việt Nam — trang chính thức", web = true),
+        Channel("Đài Đà Nẵng", "https://dnrt.vn", "Việt Nam — trang chính thức", web = true),
+        Channel("Đài Cần Thơ", "https://canthotv.vn", "Việt Nam — trang chính thức", web = true),
         Channel("DW English", "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8", "Tin tức"),
         Channel("France 24 English", "https://france24.lls.pbs.org/index.m3u8", "Tin tức"),
         Channel("Al Jazeera English", "https://live-hls-apps-aje-fa.getaj.net/AJE/index.m3u8", "Tin tức"),
+        Channel("NHK World-Japan", "https://masterpl.hls.nhkworld.jp/hls/w/live/smarttv.m3u8", "Tin tức"),
         Channel("Red Bull TV", "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8", "Thể thao"),
         Channel("Kênh thử nghiệm Mux", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "Thử nghiệm"),
         Channel("Kênh thử nghiệm Apple", "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8", "Thử nghiệm")
@@ -167,7 +189,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         val hint = TextView(this).apply {
-            text = "Nhấn ⭐ để lưu yêu thích. Nhấn giữ kênh tự thêm để xoá."
+            text = "Kênh Việt Nam mở trang chính thức của nhà đài ↗. Nhấn ⭐ để lưu yêu thích, nhấn giữ kênh tự thêm để xoá."
             textSize = 12f
             setTextColor(Color.parseColor("#8A90A2"))
             setPadding(dp(16), dp(8), dp(16), dp(12))
@@ -306,7 +328,11 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
         })
         texts.addView(TextView(this).apply {
-            text = ch.category + if (ch.custom) " • Kênh của bạn" else ""
+            text = ch.category + when {
+                ch.web -> " • Mở trang chính thức ↗"
+                ch.custom -> " • Kênh của bạn"
+                else -> " • Phát trong app"
+            }
             textSize = 13f
             setTextColor(Color.parseColor("#8A90A2"))
         })
@@ -326,6 +352,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playChannel(ch: Channel) {
+        if (ch.web) {
+            // Kênh Việt Nam mở trang xem trực tuyến chính thức của nhà đài.
+            player?.pause()
+            nowPlayingText.text = "Mở trang chính thức: ${ch.name}"
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.url)))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Không mở được trang của nhà đài. Hãy kiểm tra trình duyệt và kết nối mạng.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         currentChannel = ch
         nowPlayingText.text = "Đang xem: ${ch.name}"
         statusText.text = "Đang tải kênh…"
@@ -448,7 +485,7 @@ class MainActivity : AppCompatActivity() {
                 val conn = URL(playlistUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000
                 conn.readTimeout = 20000
-                conn.setRequestProperty("User-Agent", "XemTV/1.0 Android")
+                conn.setRequestProperty("User-Agent", "XemTV/1.1 Android")
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
                 val parsed = parseM3u(text)
                 runOnUiThread {

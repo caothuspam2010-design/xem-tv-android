@@ -4,7 +4,8 @@ App xem TV trên điện thoại Android, viết bằng **Kotlin** với **Andro
 
 ## Tính năng
 
-- Danh sách kênh theo **danh mục** (Tất cả / Yêu thích / Tin tức / Thể thao / Thử nghiệm / kênh của bạn) và **tìm kiếm** theo tên.
+- Danh sách kênh theo **danh mục** (Tất cả / Yêu thích / Việt Nam — trang chính thức / Tin tức / Thể thao / Thử nghiệm / kênh của bạn) và **tìm kiếm** theo tên.
+- Kênh **Việt Nam** mở trang xem trực tuyến **chính thức của nhà đài** bằng trình duyệt (nhấn vào kênh có dấu ↗); kênh quốc tế phát **ngay trong app** bằng HLS.
 - Chạm vào kênh để phát; nút **⛶ Toàn màn hình** xoay ngang và ẩn danh sách (nhấn nút quay lại để thoát).
 - **Yêu thích** ⭐ được lưu lại sau khi đóng app.
 - **➕ Thêm kênh**: tự thêm tên kênh + link stream HLS của bạn.
@@ -14,18 +15,37 @@ App xem TV trên điện thoại Android, viết bằng **Kotlin** với **Andro
 
 ## Kênh có sẵn
 
-Chỉ gồm các stream công khai, miễn phí của chính nhà đài / nguồn công khai (đã kiểm tra phản hồi HTTP 200 + nội dung m3u8 khi build):
+### Việt Nam — mở trang chính thức của nhà đài ↗
+
+Các đài Việt Nam hiện chưa công bố link HLS trực tiếp công khai, không cần đăng nhập, để phát trong app của bên thứ ba. Vì vậy app đưa sẵn lối tắt tới trang xem trực tuyến/trang chủ chính thức của từng nhà đài (đã kiểm tra trang phản hồi HTTP 200 ngày 24/12/2026); nhấn vào kênh sẽ mở trang đó bằng trình duyệt trên điện thoại:
+
+| Kênh | Nhà đài | Trang chính thức |
+|---|---|---|
+| VTV1, VTV2, VTV3, VTV4, VTV5, VTV7, VTV8, VTV9 | Đài Truyền hình Việt Nam (VTV) | vtv.vn/truyen-hinh-truc-tuyen |
+| VTVgo | Đài Truyền hình Việt Nam (VTV Digital) | vtvgo.vn |
+| HTV | Đài Phát thanh và Truyền hình TP.HCM | htv.vn |
+| THVL | Báo và Phát thanh, Truyền hình Vĩnh Long | thvl.vn |
+| QPVN | Truyền hình Quốc phòng Việt Nam | qpvn.vn |
+| VNews | Truyền hình Thông tấn (TTXVN) | vnews.gov.vn |
+| Đài Hà Nội | Báo và Phát thanh Truyền hình Hà Nội | hanoionline.vn |
+| Đài Đà Nẵng | Báo và Phát thanh, Truyền hình Đà Nẵng | dnrt.vn |
+| Đài Cần Thơ | Báo và Phát thanh, Truyền hình Cần Thơ | canthotv.vn |
+
+### Quốc tế — phát HLS ngay trong app
+
+Chỉ gồm các stream công khai, miễn phí của chính nhà đài / nguồn công khai (đã kiểm tra phản hồi HTTP 200 + nội dung m3u8):
 
 | Kênh | Danh mục | Nguồn |
 |---|---|---|
 | DW English | Tin tức | Deutsche Welle |
 | France 24 English | Tin tức | France 24 (feed PBS) |
 | Al Jazeera English | Tin tức | Al Jazeera Media Network |
+| NHK World-Japan | Tin tức | NHK (masterpl.hls.nhkworld.jp) |
 | Red Bull TV | Thể thao | Red Bull |
 | Kênh thử nghiệm Mux | Thử nghiệm | Mux (stream test công khai) |
 | Kênh thử nghiệm Apple | Thử nghiệm | Apple (stream test HLS công khai) |
 
-> Lưu ý: link stream của nhà đài có thể thay đổi, bị chặn theo khu vực hoặc ngừng hoạt động bất cứ lúc nào. App không chứa kênh truyền hình trả phí hay playlist lậu. Nếu bạn có link/playlist hợp lệ của riêng mình (ví dụ từ nhà cung cấp dịch vụ của bạn), hãy dùng **Thêm kênh** hoặc **Nhập M3U** để đưa vào.
+> Lưu ý: link stream/trang của nhà đài có thể thay đổi, bị chặn theo khu vực hoặc ngừng hoạt động bất cứ lúc nào; một số trang nhà đài có thể yêu cầu đăng nhập hoặc cài ứng dụng riêng của đài (ví dụ VTVgo, THVLi). App không chứa kênh truyền hình trả phí hay playlist tổng hợp không rõ bản quyền. Nếu bạn có link/playlist hợp lệ của riêng mình (ví dụ từ nhà cung cấp dịch vụ của bạn), hãy dùng **Thêm kênh** hoặc **Nhập M3U** ngay trong app — playlist riêng tư có mật khẩu thì chỉ nhập trên điện thoại của bạn, đừng đưa vào repo public.
 
 ## Cài APK lên điện thoại Android
 
