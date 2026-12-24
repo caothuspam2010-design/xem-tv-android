@@ -12,6 +12,8 @@ App xem TV trên điện thoại Android, viết bằng **Kotlin** với **Andro
 - **📥 Nhập M3U**: dán link playlist `.m3u` của bạn, app tự đọc các dòng `#EXTINF` (kèm `group-title`) và thêm kênh vào danh sách.
 - Nhấn giữ kênh tự thêm để xoá.
 - Báo lỗi bằng tiếng Việt khi kênh không phát được.
+- **🐞 Xem lỗi**: app tự ghi lại lỗi (kênh không phát được, nhập M3U thất bại, kiểm tra/tải cập nhật thất bại, app crash) kèm thời gian và chi tiết; bấm nút để xem (mới nhất trước), **Sao chép** để gửi hỗ trợ, hoặc **Xoá log**.
+- **🔄 Cập nhật**: app tự kiểm tra bản mới trên GitHub khi mở (chỉ báo khi có bản mới hơn) và có nút kiểm tra thủ công; khi có bản mới, app tự tải APK từ GitHub Releases rồi mở trình cài đặt của Android.
 
 ## Kênh có sẵn
 
@@ -87,6 +89,17 @@ gradle wrapper --gradle-version 8.7
 ```
 
 Hoặc mở dự án bằng Android Studio và để IDE đồng bộ/tạo wrapper. File APK cài sẵn có thể được đính kèm ở mục **Releases** của repo.
+
+## Ghi lỗi và quyền riêng tư
+
+- Log lỗi chỉ lưu **trên điện thoại của bạn** (`error_log.txt` trong thư mục riêng của app, tự giới hạn dung lượng), **không tự gửi đi đâu** và không có analytics. Chỉ khi bạn bấm **Sao chép** và tự dán gửi thì người khác mới thấy.
+- Link xuất hiện trong log đã được **ẩn phần query string/thông tin đăng nhập**, nên playlist riêng tư có mật khẩu không bị lộ qua log.
+
+## Tự cập nhật từ GitHub
+
+- Khi mở app, Xem TV đọc `versionCode` trong `app/build.gradle` trên nhánh `main` của repo này và so với phiên bản đang cài; nếu trên GitHub mới hơn, app hiện hộp thoại **Có bản mới** với nút **Tải & cài đặt**. Bạn cũng có thể bấm **🔄 Cập nhật** bất cứ lúc nào để kiểm tra thủ công.
+- App tải `XemTV.apk` từ Releases (tag `latest`, do GitHub Actions build tự động) và mở trình cài đặt của Android. Android **vẫn yêu cầu bạn bấm xác nhận cài đặt** — app không cài ngầm được. Lần đầu, máy có thể yêu cầu cấp quyền "cài đặt ứng dụng" cho Xem TV; app sẽ hướng dẫn mở đúng màn hình cài đặt.
+- Lưu ý: ngay sau khi code mới được đẩy lên GitHub, Actions có thể cần khoảng một phút để build và cập nhật APK trên Releases; nếu app báo có bản mới mà tải về vẫn là bản cũ, hãy chờ một chút rồi thử lại.
 
 ## Build tự động bằng GitHub Actions
 

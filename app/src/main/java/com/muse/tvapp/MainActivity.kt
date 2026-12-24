@@ -1,6 +1,8 @@
 package com.muse.tvapp
 
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -8,7 +10,9 @@ import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -18,6 +22,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.Button
+import android.widget.ProgressBar
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -25,6 +30,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -32,8 +38,15 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.concurrent.thread
 
 data class Channel(val name: String, val url: String, val category: String, val custom: Boolean = false, val web: Boolean = false)
@@ -85,14 +98,27 @@ class MainActivity : AppCompatActivity() {
     private var currentChannel: Channel? = null
     private var isFullscreen = false
 
+    companion object {
+        // Kiểm tra bản mới: đọc versionCode trong app/build.gradle trên nhánh main,
+        // APK tải từ Releases (tag latest) do GitHub Actions build tự động.
+        private const val UPDATE_GRADLE_URL =
+            "https://raw.githubusercontent.com/caothuspam2010-design/xem-tv-android/main/app/build.gradle"
+        private const val UPDATE_APK_URL =
+            "https://github.com/caothuspam2010-design/xem-tv-android/releases/download/latest/XemTV.apk"
+        private const val ERROR_LOG_MAX_BYTES = 256 * 1024
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashLogger()
         prefs = getSharedPreferences("xem_tv", Context.MODE_PRIVATE)
         loadSavedData()
         buildUi()
         initPlayer()
         refreshCategories()
         refreshChannelList()
+        // Tự kiểm tra cập nhật khi mở app; chỉ hiện thông báo khi có bản mới hơn.
+        checkForUpdate(manual = false)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -156,6 +182,14 @@ class MainActivity : AppCompatActivity() {
         actionRow.addView(makeButton("📥 Nhập M3U") { showImportM3uDialog() })
         controlsLayout.addView(actionRow)
 
+        val actionRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), dp(2), dp(12), dp(4))
+        }
+        actionRow2.addView(makeButton("🐞 Xem lỗi") { showErrorLogDialog() })
+        actionRow2.addView(makeButton("🔄 Cập nhật") { checkForUpdate(manual = true) })
+        controlsLayout.addView(actionRow2)
+
         searchInput = EditText(this).apply {
             hint = "Tìm kênh…"
             setHintTextColor(Color.parseColor("#8A90A2"))
@@ -216,7 +250,12 @@ class MainActivity : AppCompatActivity() {
             playerView.player = exo
             exo.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    statusText.text = "Không phát được kênh này. Link có thể đã đổi, bị chặn theo khu vực, hoặc mất mạng. Hãy thử kênh khác hoặc thêm link M3U của bạn."
+                    logError(
+                        "Phát kênh",
+                        "Kênh: ${currentChannel?.name ?: "(không rõ)"} • URL: ${currentChannel?.url ?: ""} • ${error.errorCodeName}: ${error.message}",
+                        error
+                    )
+                    statusText.text = "Không phát được kênh này. Link có thể đã đổi, bị chặn theo khu vực, hoặc mất mạng. Hãy thử kênh khác, thêm link M3U của bạn, hoặc bấm 🐞 Xem lỗi để xem chi tiết."
                     statusText.visibility = View.VISIBLE
                 }
                 override fun onPlaybackStateChanged(state: Int) {
@@ -359,6 +398,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.url)))
             } catch (e: Exception) {
+                logError("Mở trang nhà đài", "Kênh: ${ch.name} • URL: ${ch.url}", e)
                 Toast.makeText(this, "Không mở được trang của nhà đài. Hãy kiểm tra trình duyệt và kết nối mạng.", Toast.LENGTH_LONG).show()
             }
             return
@@ -445,6 +485,7 @@ class MainActivity : AppCompatActivity() {
                 val url = urlInput.text.toString().trim()
                 val cat = catInput.text.toString().trim().ifEmpty { "Của tôi" }
                 if (name.isEmpty() || !(url.startsWith("http://") || url.startsWith("https://"))) {
+                    logError("Thêm kênh", "Tên/link kênh không hợp lệ (tên trống hoặc link không bắt đầu bằng http://, https://): $url")
                     Toast.makeText(this, "Hãy nhập tên kênh và link bắt đầu bằng http:// hoặc https://", Toast.LENGTH_LONG).show()
                 } else {
                     val ch = Channel(name, url, cat, custom = true)
@@ -468,6 +509,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Nhập") { _, _ ->
                 val url = urlInput.text.toString().trim()
                 if (!(url.startsWith("http://") || url.startsWith("https://"))) {
+                    logError("Nhập M3U", "Link playlist không hợp lệ: $url")
                     Toast.makeText(this, "Link playlist chưa hợp lệ", Toast.LENGTH_LONG).show()
                 } else {
                     importM3u(url)
@@ -485,12 +527,13 @@ class MainActivity : AppCompatActivity() {
                 val conn = URL(playlistUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000
                 conn.readTimeout = 20000
-                conn.setRequestProperty("User-Agent", "XemTV/1.1 Android")
+                conn.setRequestProperty("User-Agent", "XemTV/1.2 Android")
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
                 val parsed = parseM3u(text)
                 runOnUiThread {
                     statusText.visibility = View.GONE
                     if (parsed.isEmpty()) {
+                        logError("Nhập M3U", "Playlist không có kênh nào đọc được: $playlistUrl")
                         Toast.makeText(this, "Không tìm thấy kênh nào trong playlist này", Toast.LENGTH_LONG).show()
                     } else {
                         for (ch in parsed) {
@@ -502,9 +545,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (e: Exception) {
+                logError("Nhập M3U", "Không tải được playlist: $playlistUrl", e)
                 runOnUiThread {
                     statusText.visibility = View.GONE
-                    Toast.makeText(this, "Không tải được playlist. Kiểm tra lại link và kết nối mạng.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Không tải được playlist. Kiểm tra lại link và kết nối mạng. Chi tiết ở 🐞 Xem lỗi.", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -543,6 +587,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         } catch (e: Exception) {
+            logError("Dữ liệu đã lưu", "Không đọc được danh sách kênh tự thêm đã lưu", e)
             customChannels = mutableListOf()
         }
     }
@@ -558,6 +603,312 @@ class MainActivity : AppCompatActivity() {
             .putStringSet("favorites", favorites)
             .putString("custom_channels", arr.toString())
             .apply()
+    }
+
+
+    // ---------- Ghi lỗi (chỉ lưu trên máy, không gửi đi đâu) ----------
+
+    private fun errorLogFile(): File = File(filesDir, "error_log.txt")
+
+    /** Bỏ query string và thông tin đăng nhập khỏi URL để log không bao giờ chứa mật khẩu/token. */
+    private fun sanitizeForLog(text: String): String {
+        var out = text
+        out = Regex("""(?i)([a-z][a-z0-9+.-]*://)[^/@\s]+@""").replace(out, "\$1")
+        out = Regex("""(https?://[^\s?#]+)\?[^\s#]*""").replace(out, "\$1?…")
+        out = Regex("""(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|u|p)=[^\s&]*""")
+            .replace(out, "\$1=***")
+        return out
+    }
+
+    @Synchronized
+    private fun logError(tag: String, message: String, throwable: Throwable? = null) {
+        try {
+            val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+            val sb = StringBuilder()
+            sb.append("[").append(time).append("] [").append(tag).append("] ")
+                .append(sanitizeForLog(message)).append("\n")
+            if (throwable != null) {
+                val sw = StringWriter()
+                throwable.printStackTrace(PrintWriter(sw))
+                sb.append(sanitizeForLog(sw.toString().trim())).append("\n")
+            }
+            sb.append("---\n")
+            val file = errorLogFile()
+            file.appendText(sb.toString())
+            // Giới hạn kích thước: giữ lại phần mới nhất khi log quá lớn.
+            if (file.length() > ERROR_LOG_MAX_BYTES) {
+                val content = file.readText()
+                val keepFrom = content.length - ERROR_LOG_MAX_BYTES / 2
+                val cut = content.indexOf("\n---\n", keepFrom)
+                file.writeText(if (cut >= 0) content.substring(cut + 5) else content.takeLast(ERROR_LOG_MAX_BYTES / 2))
+            }
+        } catch (e: Exception) {
+            // Ghi log không được làm app crash thêm.
+        }
+    }
+
+    private fun installCrashLogger() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            logError("Crash", "Luồng ${thread.name} bị lỗi không xử lý được", throwable)
+            if (previous != null) previous.uncaughtException(thread, throwable)
+            else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
+        }
+    }
+
+    private fun readErrorLogNewestFirst(): String {
+        val file = errorLogFile()
+        if (!file.exists()) return ""
+        val content = try { file.readText() } catch (e: Exception) { "" }
+        if (content.isBlank()) return ""
+        return content.split("\n---\n")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .reversed()
+            .joinToString("\n---\n")
+    }
+
+    private fun showErrorLogDialog() {
+        val logText = readErrorLogNewestFirst()
+        val textView = TextView(this).apply {
+            text = if (logText.isEmpty())
+                "Chưa ghi nhận lỗi nào. Khi kênh không phát được, nhập M3U thất bại, kiểm tra cập nhật lỗi hoặc app bị crash, chi tiết sẽ xuất hiện ở đây.\n\nLog chỉ lưu trên điện thoại này, không tự gửi đi đâu; link trong log đã được ẩn phần chứa mật khẩu/token."
+            else logText
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#E8EAF0"))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setTextIsSelectable(true)
+        }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#15171E"))
+            addView(textView)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("🐞 Lỗi đã ghi (mới nhất trước)")
+            .setView(scroll)
+            .setPositiveButton("Sao chép") { _, _ ->
+                if (logText.isEmpty()) {
+                    Toast.makeText(this, "Chưa có lỗi nào để sao chép", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Xem TV - log lỗi", logText))
+                    Toast.makeText(this, "Đã sao chép log lỗi. Bạn có thể dán gửi để được hỗ trợ sửa.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNeutralButton("Xoá log") { _, _ ->
+                try { errorLogFile().delete() } catch (e: Exception) { }
+                Toast.makeText(this, "Đã xoá log lỗi", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    // ---------- Cập nhật từ GitHub Releases ----------
+
+    private fun currentVersionCode(): Long {
+        return try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            if (Build.VERSION.SDK_INT >= 28) info.longVersionCode
+            else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+        } catch (e: Exception) {
+            logError("Cập nhật", "Không đọc được phiên bản hiện tại của app", e)
+            0L
+        }
+    }
+
+    private fun currentVersionName(): String {
+        return try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+        } catch (e: Exception) {
+            "?"
+        }
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        if (manual) Toast.makeText(this, "Đang kiểm tra bản mới…", Toast.LENGTH_SHORT).show()
+        thread {
+            try {
+                val conn = URL(UPDATE_GRADLE_URL).openConnection() as HttpURLConnection
+                conn.connectTimeout = 12000
+                conn.readTimeout = 15000
+                conn.setRequestProperty("User-Agent", "XemTV/1.2 Android")
+                if (conn.responseCode !in 200..299) {
+                    throw IllegalStateException("GitHub trả HTTP ${conn.responseCode}")
+                }
+                val gradleText = conn.inputStream.bufferedReader().use { it.readText() }
+                val remoteCode = Regex("""versionCode\s+(\d+)""").find(gradleText)
+                    ?.groupValues?.get(1)?.toLongOrNull()
+                    ?: throw IllegalStateException("Không đọc được versionCode trên GitHub")
+                val remoteName = Regex("""versionName\s+"([^"]+)"""").find(gradleText)
+                    ?.groupValues?.get(1) ?: remoteCode.toString()
+                val localCode = currentVersionCode()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (remoteCode > localCode) {
+                        showUpdateAvailableDialog(remoteName, remoteCode)
+                    } else if (manual) {
+                        Toast.makeText(
+                            this,
+                            "Bạn đang dùng bản mới nhất (v${currentVersionName()}).",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                logError("Cập nhật", "Kiểm tra bản mới thất bại: $UPDATE_GRADLE_URL", e)
+                if (manual) runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this,
+                            "Không kiểm tra được bản mới. Kiểm tra mạng rồi thử lại; chi tiết ở 🐞 Xem lỗi.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showUpdateAvailableDialog(remoteName: String, remoteCode: Long) {
+        AlertDialog.Builder(this)
+            .setTitle("🔄 Có bản mới v$remoteName")
+            .setMessage(
+                "Bạn đang dùng v${currentVersionName()} (bản ${currentVersionCode()}), " +
+                    "trên GitHub đã có v$remoteName (bản $remoteCode).\n\n" +
+                    "App sẽ tự tải APK mới từ GitHub Releases và mở trình cài đặt của Android. " +
+                    "Android vẫn yêu cầu bạn bấm xác nhận cài đặt (không cài ngầm được). " +
+                    "Lưu ý: ngay sau khi code mới được đẩy lên, GitHub có thể cần khoảng một phút để build xong APK."
+            )
+            .setPositiveButton("Tải & cài đặt") { _, _ -> downloadAndInstallUpdate() }
+            .setNegativeButton("Để sau", null)
+            .show()
+    }
+
+    private fun downloadAndInstallUpdate() {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            AlertDialog.Builder(this)
+                .setTitle("Cho phép cài đặt ứng dụng")
+                .setMessage(
+                    "Để tự cập nhật, Android cần bạn cho phép Xem TV cài đặt ứng dụng. " +
+                        "Bấm \"Mở cài đặt\", bật cho phép cho Xem TV, quay lại app rồi bấm 🔄 Cập nhật lần nữa."
+                )
+                .setPositiveButton("Mở cài đặt") { _, _ ->
+                    try {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    } catch (e: Exception) {
+                        logError("Cập nhật", "Không mở được màn hình cài đặt nguồn không xác định", e)
+                        Toast.makeText(this, "Không mở được cài đặt. Hãy vào Cài đặt → Ứng dụng → Xem TV để cấp quyền cài đặt.", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("Huỷ", null)
+                .show()
+            return
+        }
+
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+        }
+        val progressText = TextView(this).apply {
+            text = "Đang tải bản mới từ GitHub… 0%"
+            setPadding(dp(16), dp(12), dp(16), dp(4))
+        }
+        val progressLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(progressText)
+            addView(progressBar)
+        }
+        val progressDialog = AlertDialog.Builder(this)
+            .setTitle("🔄 Đang cập nhật")
+            .setView(progressLayout)
+            .setCancelable(false)
+            .create()
+        progressDialog.show()
+
+        thread {
+            try {
+                val dir = File(getExternalFilesDir(null), "updates").apply { mkdirs() }
+                val apkFile = File(dir, "XemTV.apk")
+                val conn = URL(UPDATE_APK_URL).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000
+                conn.readTimeout = 30000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "XemTV/1.2 Android")
+                if (conn.responseCode !in 200..299) {
+                    throw IllegalStateException("Tải APK: GitHub trả HTTP ${conn.responseCode}")
+                }
+                val total = conn.contentLengthLong
+                var downloaded = 0L
+                var lastPercent = -1
+                conn.inputStream.use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (total > 0) {
+                                val percent = (downloaded * 100 / total).toInt()
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    runOnUiThread {
+                                        progressBar.progress = percent
+                                        progressText.text = "Đang tải bản mới từ GitHub… $percent%"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (apkFile.length() == 0L) throw IllegalStateException("File APK tải về trống")
+                runOnUiThread {
+                    progressDialog.dismiss()
+                    launchInstaller(apkFile)
+                }
+            } catch (e: Exception) {
+                logError("Cập nhật", "Tải bản mới thất bại: $UPDATE_APK_URL", e)
+                runOnUiThread {
+                    progressDialog.dismiss()
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this,
+                            "Tải bản mới thất bại. Kiểm tra mạng rồi thử lại; chi tiết ở 🐞 Xem lỗi.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun launchInstaller(apkFile: File) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            Toast.makeText(this, "Đã tải xong. Bấm Cài đặt/Cập nhật để hoàn tất.", Toast.LENGTH_LONG).show()
+            startActivity(intent)
+        } catch (e: Exception) {
+            logError("Cập nhật", "Không mở được trình cài đặt cho file APK đã tải", e)
+            Toast.makeText(this, "Không mở được trình cài đặt. Chi tiết ở 🐞 Xem lỗi.", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onStop() {
